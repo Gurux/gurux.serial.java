@@ -36,9 +36,9 @@ No Git commands, tags, publishing or Maven release goals are executed.
 .PARAMETER PomPath
 POM to update; defaults to development/pom.xml relative to this script.
 .PARAMETER Release
-Removes the development suffix from the incremented version for a Central release.
+Releases the current snapshot number or increments a numeric version.
 .PARAMETER ExistingVersions
-Release versions already reserved by tags; the highest patch in this line is used.
+Numeric versions are reserved. Snapshots specify the earliest eligible release.
 .PARAMETER ScmTag
 Updates scm/tag, or its referenced property, along with the project version.
 .PARAMETER SetVersion
@@ -116,17 +116,22 @@ if ($PSCmdlet.ParameterSetName -eq 'Set') {
         throw "Unsupported project version: $oldVersion"
     }
     $patch = [Numerics.BigInteger]::Parse($match.Groups['patch'].Value, [Globalization.CultureInfo]::InvariantCulture)
+    if (-not $Release -or -not $match.Groups['suffix'].Success) {
+        $patch = $patch + 1
+    }
     foreach ($existing in $ExistingVersions) {
-        $candidate = [regex]::Match($existing, '^(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)$')
+        $candidate = [regex]::Match($existing, '^(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)(?<suffix>-SNAPSHOT)?$')
         if ($candidate.Success -and $candidate.Groups['major'].Value -eq $match.Groups['major'].Value -and
                 $candidate.Groups['minor'].Value -eq $match.Groups['minor'].Value) {
             $value = [Numerics.BigInteger]::Parse($candidate.Groups['patch'].Value, [Globalization.CultureInfo]::InvariantCulture)
+            if (-not $candidate.Groups['suffix'].Success) {
+                $value = $value + 1
+            }
             if ($value -gt $patch) {
                 $patch = $value
             }
         }
     }
-    $patch = $patch + 1
     $suffix = $match.Groups['suffix'].Value
     if ($Release) {
         $suffix = ''

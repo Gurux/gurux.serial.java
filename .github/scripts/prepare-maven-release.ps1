@@ -138,7 +138,6 @@ function Get-ReleasePom {
     }
     $developmentSuffix = '-SNAPSHOT'
     return [pscustomobject]@{ Version = $value; DevelopmentSuffix = $developmentSuffix;
-        BaseVersion = ($value -replace '(-SNAPSHOT)$', '');
         Group = $groupId; Artifact = $artifactId;
         ScmTag = $scmTag; Line = (($value -split '\.')[0..1] -join '.') }
 }
@@ -249,7 +248,7 @@ try {
             throw 'The source and publication branch must have the same release line and coordinates.'
         }
         $tags = (Invoke-ReleaseGit -Arguments @('tag','--list','v*')).Text -split '\r?\n'
-        $versions = @($sourcePom.BaseVersion) + @($tags | ForEach-Object { $_ -replace '^v','' })
+        $versions = @($sourcePom.Version) + @($tags | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | ForEach-Object { $_.Substring(1) })
         $version = $null
         for ($candidate = 0; $candidate -lt 100; $candidate++) {
             $version = & $versionScript -PomPath (Join-Path $counter $PomPath) -Release -ExistingVersions $versions
@@ -262,7 +261,8 @@ try {
             throw 'No unused release found within 100 patch increments.'
         }
         $tag = "v$version"
-        & $versionScript -PomPath (Join-Path $counter $PomPath) -SetVersion "$version$($counterPom.DevelopmentSuffix)" -ScmTag HEAD | Out-Null
+        $next = & $versionScript -PomPath (Join-Path $counter $PomPath) -DryRun
+        & $versionScript -PomPath (Join-Path $counter $PomPath) -SetVersion "$next$($counterPom.DevelopmentSuffix)" -ScmTag HEAD | Out-Null
         & $versionScript -PomPath (Join-Path $repository $PomPath) -SetVersion $version -ScmTag $tag | Out-Null
         Invoke-ReleaseGit -Arguments @('add','--',$PomPath) | Out-Null
         Invoke-ReleaseGit -Arguments @('commit','-m',"chore(release): $version",'-m',$marker,'--',$PomPath) | Out-Null

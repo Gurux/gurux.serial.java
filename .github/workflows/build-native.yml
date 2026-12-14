@@ -1,4 +1,4 @@
-name: Build and release Gurux Serial JNI libraries
+name: Build and release Gurux Serial Native Libraries
 
 on:
   workflow_dispatch:
@@ -174,7 +174,7 @@ jobs:
         run: |
           sha256sum --check "gurux.serial.native-$NATIVE_VERSION.zip.sha256"
           gh release create "native-v$NATIVE_VERSION" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --latest=false --title "Serial JNI $NATIVE_VERSION" \
+            --target "$GITHUB_SHA" --latest=false --title "Gurux Serial Native Libraries $NATIVE_VERSION" \
             --notes "Built from $GITHUB_SHA. Use native.properties to pin this bundle." \
             "gurux.serial.native-$NATIVE_VERSION.zip" \
             "gurux.serial.native-$NATIVE_VERSION.zip.sha256" native.properties
