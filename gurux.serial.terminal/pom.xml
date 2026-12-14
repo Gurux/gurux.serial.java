@@ -8,6 +8,7 @@
   <url>http://www.gurux.org</url>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>8</maven.compiler.release>
   </properties>
   <build>
     <plugins>
@@ -25,7 +26,7 @@
             <configuration>
               <transformers>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                  <mainClass>mainApp</mainClass>
+                  <mainClass>SerialTerminal</mainClass>
                 </transformer>
               </transformers>
             </configuration>
@@ -36,11 +37,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
-        <version>3.0</version>
-        <configuration>
-          <source>1.7</source>
-          <target>1.7</target>
-        </configuration>
+        <version>3.13.0</version>
       </plugin>
     </plugins>
   </build>
@@ -48,7 +45,7 @@
     <dependency>
       <groupId>org.gurux</groupId>
       <artifactId>gurux.serial</artifactId>
-      <version>1.0.23</version>
+      <version>2.0.1-SNAPSHOT</version>
     </dependency>
   </dependencies>
   <licenses>

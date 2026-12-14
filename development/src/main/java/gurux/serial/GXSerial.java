@@ -1,38 +1,36 @@
-//
 // --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
+// Gurux Ltd
 //
+// Copyright (c) Gurux Ltd.
 //
-// Filename:        $HeadURL$
+// This file is part of Gurux Device Framework.
 //
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
+// Commit: $Format:%H$
+// Date:   $Format:%cI$
 //
-// Copyright (c) Gurux Ltd
+// This software is available under either of the following licenses:
 //
-//---------------------------------------------------------------------------
+// 1. GNU General Public License, version 2 only (GPL-2.0-only).
+//    See the LICENSE file included with this distribution.
 //
-//  DESCRIPTION
+// 2. A commercial license granted by Gurux Ltd under a separate written
+//    agreement. Use under this option requires a valid commercial license
+//    and is governed by the terms of that agreement.
 //
-// This file is a part of Gurux Device Framework.
+// If you have not obtained a commercial license from Gurux Ltd,
+// use of this software is governed by GPL-2.0-only.
 //
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
+// Commercial licensing: https://www.gurux.fi/
 //
-// More information of Gurux products: http://www.gurux.org
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+// SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+// --------------------------------------------------------------------------
 
 package gurux.serial;
+
+import gurux.common.GXMediaBase;
+
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 
 import java.io.File;
 import java.io.IOException;
@@ -40,8 +38,6 @@ import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-import java.util.List;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -52,15 +48,9 @@ import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
 import gurux.common.GXCommon;
-import gurux.common.GXSync;
 import gurux.common.GXSynchronousMediaBase;
-import gurux.common.IGXMedia;
 import gurux.common.IGXMedia2;
-import gurux.common.IGXMediaListener;
-import gurux.common.MediaStateEventArgs;
-import gurux.common.PropertyChangedEventArgs;
 import gurux.common.ReceiveEventArgs;
-import gurux.common.ReceiveParameters;
 import gurux.common.TraceEventArgs;
 import gurux.common.enums.MediaState;
 import gurux.common.enums.TraceLevel;
@@ -76,10 +66,16 @@ import gurux.serial.enums.AvailableMediaSettings;
  * The GXSerial component determines methods that make the communication
  * possible using serial port connection.
  */
-public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
+public class GXSerial extends GXMediaBase implements IGXMedia2 {
 
+    /**
+     * Delay between receive polls, in milliseconds.
+     */
     private int receiveDelay;
 
+    /**
+     * Asynchronous reply timeout configured through the media contract.
+     */
     private int asyncWaitTime;
 
     /**
@@ -133,27 +129,18 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     /**
      * Receiver thread.
      */
-    private GXReceiveThread receiver;
+    private GXSerialReceiver receiver;
     /**
      * Handle to serial port.
      */
-    private int hWnd;
+    private volatile int hWnd;
+    /** Protects native handle transfer; never held while closing or awaiting I/O. */
+    private final Object portLifecycle = new Object();
     /**
      * Name of serial port.
      */
     private String portName;
-    /**
-     * Synchronously class.
-     */
-    private GXSynchronousMediaBase syncBase;
-    /**
-     * Amount of bytes sent.
-     */
-    private long bytesSend = 0;
-    /**
-     * Synchronous counter.
-     */
-    private int synchronous = 0;
+
     /**
      * Trace level.
      */
@@ -166,10 +153,6 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
      * Configurable settings.
      */
     private int configurableSettings;
-    /**
-     * Media listeners.
-     */
-    private List<IGXMediaListener> mediaListeners = new ArrayList<IGXMediaListener>();
 
     /**
      * Constructor.
@@ -177,13 +160,13 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     public GXSerial() {
         initialize();
         readBufferSize = DEFUALT_READ_BUFFER_SIZE;
-        syncBase = new GXSynchronousMediaBase(readBufferSize);
+        syncBase = new ReceiveBuffer(readBufferSize);
         setConfigurableSettings(AvailableMediaSettings.ALL.getValue());
     }
 
     /**
      * Constructor.
-     * 
+     *
      * @param port
      *            Serial port.
      * @param baudRateValue
@@ -199,7 +182,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
             final StopBits stopBitsValue) {
         initialize();
         readBufferSize = DEFUALT_READ_BUFFER_SIZE;
-        syncBase = new GXSynchronousMediaBase(readBufferSize);
+        syncBase = new ReceiveBuffer(readBufferSize);
         setConfigurableSettings(AvailableMediaSettings.ALL.getValue());
         setPortName(port);
         setBaudRate(baudRateValue);
@@ -209,36 +192,8 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     }
 
     /**
-     * Returns synchronous class used to communicate synchronously.
-     * 
-     * @return Synchronous class.
-     */
-    final GXSynchronousMediaBase getSyncBase() {
-        return syncBase;
-    }
-
-    /**
-     * Get handle for closing.
-     * 
-     * @return Handle for closing.
-     */
-    final long getClosing() {
-        return closing;
-    }
-
-    /**
-     * Set handle for closing.
-     * 
-     * @param value
-     *            Handle for closing.
-     */
-    final void setClosing(final long value) {
-        closing = value;
-    }
-
-    /**
      * Is Windows operating system.
-     * 
+     *
      * @param os
      *            Operating system name.
      * @return True if Windows.
@@ -249,18 +204,18 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Is Mac operating system.
-     * 
+     *
      * @param os
      *            Operating system name.
      * @return True if Mac.
      */
     static boolean isMac(final String os) {
-        return (os.indexOf("mac") >= 0);
+        return os.contains("mac") || os.equals("darwin");
     }
 
     /**
      * Is Unix operating system.
-     * 
+     *
      * @param os
      *            Operating system name.
      * @return True if Unix.
@@ -271,7 +226,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Is Solaris operating system.
-     * 
+     *
      * @param os
      *            Operating system name.
      * @return True if Solaris.
@@ -281,58 +236,72 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     }
 
     /**
-     * Initialize Gurux serial port library.
+     * Selects the native resource directory for the running JVM.
+     * @param os lowercase operating system name
+     * @param arch JVM architecture
+     * @param is32Bit whether the JVM is 32-bit
+     * @return resource directory
      */
-    private static void initialize() {
-        if (!initialized) {
-            String path;
-            String os = System.getProperty("os.name").toLowerCase();
-            boolean is32Bit = System.getProperty("sun.arch.data.model").equals("32");
-            if (isWindows(os)) {
+    static String nativeDirectory(final String os, final String arch, final boolean is32Bit) {
+        if (isMac(os)) {
+            return "macOS";
+        }
+        if (isWindows(os)) {
+            if (is32Bit) {
+                return "win32";
+            } else {
+                return "win64";
+            }
+        } else if (isUnix(os)) {
+            if (arch.indexOf("aarch64") != -1) {
+                return "aarch64";
+            } else if (arch.indexOf("arm") != -1) {
                 if (is32Bit) {
-                    path = "win32";
+                    return "linux32Arm";
                 } else {
-                    path = "win64";
-                }
-            } else if (isUnix(os)) {
-                String str = System.getProperty("os.arch");
-                if (str.indexOf("aarch64") != -1) {
-                    path = "aarch64";
-                } else if (str.indexOf("arm") != -1) {
-                    if (is32Bit) {
-                        path = "linux32Arm";
-                    } else {
-                        path = "linux64Arm";
-                    }
-                } else {
-                    if (is32Bit) {
-                        path = "linux86Amd";
-                    } else {
-                        path = "linux64Amd";
-                    }
+                    return "linux64Arm";
                 }
             } else {
-                throw new RuntimeException("Invald operating system. " + os);
+                if (is32Bit) {
+                    return "linux86Amd";
+                } else {
+                    return "linux64Amd";
+                }
             }
+        } else {
+            throw new RuntimeException(GXMessages.get("UnsupportedOperatingSystem", os));
+        }
+    }
+
+    /**
+     * Initialize Gurux serial port library.
+     */
+    private static synchronized void initialize() {
+        if (!initialized) {
+            String path = nativeDirectory(System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT),
+                    System.getProperty("os.arch"), "32".equals(System.getProperty("sun.arch.data.model")));
+            String library = System.mapLibraryName("gurux.serial.java");
             File file;
             try {
-                file = File.createTempFile("gurux.serial.java", ".dll");
+                file = File.createTempFile("gurux.serial.java", library.substring(library.lastIndexOf('.')));
             } catch (IOException e1) {
-                throw new RuntimeException("Failed to load file. " + path + "/gurux.serial.java");
+                throw new RuntimeException(GXMessages.get("NativeLibraryLoadFailed", path + "/gurux.serial.java"));
             }
             try (InputStream in =
-                    GXSerial.class.getResourceAsStream("/" + path + "/" + System.mapLibraryName("gurux.serial.java"))) {
+                    GXSerial.class.getResourceAsStream("/" + path + "/" + library)) {
                 Files.copy(in, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                file.deleteOnExit();
                 System.load(file.getAbsolutePath());
+                initialized = true;
             } catch (Exception e) {
-                throw new RuntimeException("Failed to load file. " + path + "/gurux.serial.java" + e.toString());
+                throw new RuntimeException(GXMessages.get("NativeLibraryLoadFailedDetails", path + "/gurux.serial.java", e.toString()));
             }
         }
     }
 
     /**
      * Gets an array of serial port names for the current computer.
-     * 
+     *
      * @return Collection of available serial ports.
      */
     public static String[] getPortNames() {
@@ -342,7 +311,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Get baud rates supported by given serial port.
-     * 
+     *
      * @param portName
      *            Name of serial port.
      * @return Collection of available baud rates.
@@ -353,19 +322,17 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
                 BaudRate.BAUD_RATE_38400, BaudRate.BAUD_RATE_57600, BaudRate.BAUD_RATE_115200 };
     }
 
-    @Override
-    protected final void finalize() throws Throwable {
-        super.finalize();
-        if (isOpen()) {
-            close();
-        }
-    }
-
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final TraceLevel getTrace() {
         return trace;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final void setTrace(final TraceLevel value) {
         trace = value;
@@ -373,66 +340,54 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     }
 
     /**
-     * Notify that property has changed.
-     * 
-     * @param info
-     *            Name of changed property.
-     */
-    private void notifyPropertyChanged(final String info) {
-        for (IGXMediaListener listener : mediaListeners) {
-            listener.onPropertyChanged(this, new PropertyChangedEventArgs(info));
-        }
-    }
-
-    /**
      * Notify clients from error occurred.
-     * 
+     *
      * @param ex
      *            Occurred error.
      */
     final void notifyError(final RuntimeException ex) {
-        for (IGXMediaListener listener : mediaListeners) {
-            listener.onError(this, ex);
-            if (trace.ordinal() >= TraceLevel.ERROR.ordinal()) {
-                listener.onTrace(this, new TraceEventArgs(TraceTypes.ERROR, ex));
-            }
-        }
+        dispatchError(ex);
     }
 
     /**
      * Notify clients from new data received.
-     * 
+     *
      * @param e
      *            Received event argument.
      */
     final void notifyReceived(final ReceiveEventArgs e) {
-        for (IGXMediaListener listener : mediaListeners) {
-            listener.onReceived(this, e);
-        }
+        dispatchReceived(e);
     }
 
     /**
      * Notify clients from trace events.
-     * 
+     *
      * @param e
      *            Trace event argument.
      */
     final void notifyTrace(final TraceEventArgs e) {
-        for (IGXMediaListener listener : mediaListeners) {
-            listener.onTrace(this, e);
-        }
+        dispatchTrace(e);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final int getConfigurableSettings() {
         return configurableSettings;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final void setConfigurableSettings(final int value) {
         configurableSettings = value;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final boolean properties(final javax.swing.JFrame parent) {
         GXSettings dlg = new GXSettings(parent, true, this);
@@ -449,10 +404,15 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
         throw new UnsupportedOperationException();
     }
 
-    @Override
-    public final void send(final Object data, final String target) throws Exception {
+    /**
+     * Writes one payload on the owning transport worker.
+     * @param data outgoing payload
+     * @param target optional destination
+     * @throws Exception if the transport cannot write the payload
+     */
+    private void sendTransport(final Object data, final String target) throws Exception {
         if (hWnd == 0) {
-            throw new RuntimeException("Serial port is not open.");
+            throw new IllegalStateException(GXMessages.get("MediaClosed"));
         }
         if (trace == TraceLevel.VERBOSE) {
             notifyTrace(new TraceEventArgs(TraceTypes.SENT, data));
@@ -463,52 +423,50 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
         }
         byte[] buff = GXSynchronousMediaBase.getAsByteArray(data);
         if (buff == null) {
-            throw new IllegalArgumentException("Data send failed. Invalid data.");
+            throw new IllegalArgumentException(GXMessages.get("InvalidData"));
         }
         NativeCode.write(hWnd, buff, writeTimeout);
-        this.bytesSend += buff.length;
+        addBytesSent(buff.length);
     }
 
     /**
-     * Notify client from media state change.
-     * 
-     * @param state
-     *            New media state.
+     * Acquires the transport on the lifecycle worker and publishes readiness.
+     * @throws Exception if configuration or connection acquisition fails
      */
-    private void notifyMediaStateChange(final MediaState state) {
-        for (IGXMediaListener listener : mediaListeners) {
-            if (trace.ordinal() >= TraceLevel.ERROR.ordinal()) {
-                listener.onTrace(this, new TraceEventArgs(TraceTypes.INFO, state));
-            }
-            listener.onMediaStateChange(this, new MediaStateEventArgs(state));
-        }
-    }
-
     @Override
-    public final void open() throws Exception {
-        close();
+    protected final void openTransport() throws Exception {
+        closeTransport();
+        syncBase = new ReceiveBuffer(readBufferSize);
+        syncBase.open();
+        syncBase.setTrace(trace);
         try {
             if (portName == null || portName == "") {
-                throw new IllegalArgumentException("Serial port is not selected.");
+                throw new IllegalArgumentException(GXMessages.get("PortNotSelected"));
             }
             synchronized (syncBase.getSync()) {
                 syncBase.resetLastPosition();
             }
             notifyMediaStateChange(MediaState.OPENING);
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException();
+            }
             if (trace.ordinal() >= TraceLevel.INFO.ordinal()) {
-                String eopString = "None";
+                String eopString = GXMessages.get("NoEndOfPacket");
                 if (getEop() instanceof byte[]) {
                     eopString = GXCommon.bytesToHex((byte[]) getEop());
                 } else if (getEop() != null) {
                     eopString = getEop().toString();
                 }
                 notifyTrace(new TraceEventArgs(TraceTypes.INFO,
-                        "Settings: Port: " + this.getPortName() + " Baud Rate: " + getBaudRate() + " Data Bits: "
-                                + String.valueOf(getDataBits()) + " Parity: " + String.valueOf(getParity())
-                                + " Stop Bits: " + String.valueOf(getStopBits()) + " Eop:" + eopString));
+                        GXMessages.get("SerialSettings", getPortName(), getBaudRate(),
+                                getDataBits(), getParity(), getStopBits(), eopString)));
             }
             long[] tmp = new long[1];
             hWnd = NativeCode.openSerialPort(portName, tmp);
+            closing = tmp[0];
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException();
+            }
             // If user has change values before open.
             if (baudRate != BaudRate.BAUD_RATE_9600) {
                 setBaudRate(baudRate);
@@ -522,47 +480,58 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
             if (stopBits != StopBits.ONE) {
                 setStopBits(stopBits);
             }
-            closing = tmp[0];
             setRtsEnable(true);
             setDtrEnable(true);
-            receiver = new GXReceiveThread(this, hWnd);
+            receiver = new GXSerialReceiver(hWnd);
             receiver.start();
             notifyMediaStateChange(MediaState.OPEN);
         } catch (Exception ex) {
-            close();
+            closeTransport();
             throw ex;
         }
     }
 
+    /** Releases transport resources, including a partially acquired connection. */
     @Override
-    public final void close() {
-        if (hWnd != 0) {
-            if (receiver != null) {
-                receiver.interrupt();
-                receiver = null;
-            }
+    protected final void closeTransport() {
+        final int handle;
+        final long token;
+        final GXSerialReceiver worker;
+        final GXSynchronousMediaBase buffer;
+        synchronized (portLifecycle) {
+            handle = hWnd;
+            hWnd = 0;
+            token = closing;
+            worker = receiver;
+            receiver = null;
+            buffer = syncBase;
+        }
+        buffer.close();
+        if (worker != null) {
+            worker.interrupt();
+        }
+        if (handle == 0) {
+            return;
+        }
+        try {
+            notifyMediaStateChange(MediaState.CLOSING);
+        } finally {
             try {
-                notifyMediaStateChange(MediaState.CLOSING);
-            } catch (RuntimeException ex) {
-                notifyError(ex);
-                throw ex;
+                closePort(handle, token);
             } finally {
                 try {
-                    NativeCode.closeSerialPort(hWnd, closing);
-                } catch (java.lang.Exception e) {
-                    // Ignore all errors on close.
+                    awaitReceiver(worker);
+                } finally {
+                    resetBytesSent();
+                    notifyMediaStateChange(MediaState.CLOSED);
                 }
-                hWnd = 0;
-                notifyMediaStateChange(MediaState.CLOSED);
-                bytesSend = 0;
-                syncBase.resetReceivedSize();
             }
         }
     }
 
     /**
      * Used baud rate for communication. Can be changed without disconnecting.
-     * 
+     *
      * @return Used baud rate.
      */
     public final BaudRate getBaudRate() {
@@ -574,7 +543,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Set new baud rate.
-     * 
+     *
      * @param value
      *            New baud rate.
      */
@@ -592,22 +561,32 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Get break state.
-     * 
+     *
      * @return True if the port is in a break state; otherwise, false.
      */
-    public final boolean getBreakState() {
+    public final boolean isBreakState() {
         return NativeCode.getBreakState(hWnd);
     }
 
     /**
+     * Returns the value using the legacy accessor.
+     * @return the same value as {@link #isBreakState()}
+     * @deprecated Use {@link #isBreakState()} instead.
+     */
+    @Deprecated
+    public final boolean getBreakState() {
+        return isBreakState();
+    }
+
+    /**
      * Set break state.
-     * 
+     *
      * @param value
      *            True if the port is in a break state; otherwise, false.
      */
     public final void setBreakState(final boolean value) {
         boolean change;
-        change = getBreakState() != value;
+        change = isBreakState() != value;
         if (change) {
             NativeCode.setBreakState(hWnd, value);
             notifyPropertyChanged("BreakState");
@@ -616,7 +595,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Gets the number of bytes in the receive buffer.
-     * 
+     *
      * @return Amount of read bytes.
      */
     public final int getBytesToRead() {
@@ -625,7 +604,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Gets the number of bytes in the send buffer.
-     * 
+     *
      * @return Amount of bytes to write in the send buffer.
      */
     public final int getBytesToWrite() {
@@ -634,25 +613,45 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Gets the state of the Carrier Detect line for the port.
-     * 
+     *
      * @return Is Carrier Detect in holding state.
      */
-    public final boolean getCDHolding() {
+    public final boolean isCdHolding() {
         return NativeCode.getCDHolding(hWnd);
     }
 
     /**
+     * Returns the value using the legacy accessor.
+     * @return the same value as {@link #isCdHolding()}
+     * @deprecated Use {@link #isCdHolding()} instead.
+     */
+    @Deprecated
+    public final boolean getCDHolding() {
+        return isCdHolding();
+    }
+
+    /**
      * Gets the state of the Clear-to-Send line.
-     * 
+     *
      * @return Clear-to-Send state.
      */
-    public final boolean getCtsHolding() {
+    public final boolean isCtsHolding() {
         return NativeCode.getCtsHolding(hWnd);
     }
 
     /**
+     * Returns the value using the legacy accessor.
+     * @return the same value as {@link #isCtsHolding()}
+     * @deprecated Use {@link #isCtsHolding()} instead.
+     */
+    @Deprecated
+    public final boolean getCtsHolding() {
+        return isCtsHolding();
+    }
+
+    /**
      * Gets the standard length of data bits per byte.
-     * 
+     *
      * @return Amount of data bits.
      */
     public final int getDataBits() {
@@ -664,7 +663,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Sets the standard length of data bits per byte.
-     * 
+     *
      * @param value
      *            Amount of data bits.
      */
@@ -683,31 +682,51 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Gets the state of the Data Set Ready (DSR) signal.
-     * 
+     *
      * @return Is Data Set Ready set.
      */
-    public final boolean getDsrHolding() {
+    public final boolean isDsrHolding() {
         return NativeCode.getDsrHolding(hWnd);
     }
 
     /**
+     * Returns the value using the legacy accessor.
+     * @return the same value as {@link #isDsrHolding()}
+     * @deprecated Use {@link #isDsrHolding()} instead.
+     */
+    @Deprecated
+    public final boolean getDsrHolding() {
+        return isDsrHolding();
+    }
+
+    /**
      * Get is Data Terminal Ready (DTR) signal enabled.
-     * 
+     *
      * @return Is DTR enabled.
      */
-    public final boolean getDtrEnable() {
+    public final boolean isDtrEnable() {
         return NativeCode.getDtrEnable(hWnd);
     }
 
     /**
+     * Returns the value using the legacy accessor.
+     * @return the same value as {@link #isDtrEnable()}
+     * @deprecated Use {@link #isDtrEnable()} instead.
+     */
+    @Deprecated
+    public final boolean getDtrEnable() {
+        return isDtrEnable();
+    }
+
+    /**
      * Set is Data Terminal Ready (DTR) signal enabled.
-     * 
+     *
      * @param value
      *            Is DTR enabled.
      */
     public final void setDtrEnable(final boolean value) {
         boolean change;
-        change = getDtrEnable() != value;
+        change = isDtrEnable() != value;
         NativeCode.setDtrEnable(hWnd, value);
         if (change) {
             notifyPropertyChanged("DtrEnable");
@@ -716,7 +735,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Gets the handshaking protocol for serial port transmission of data.
-     * 
+     *
      * @return Used handshake protocol.
      */
     public final Handshake getHandshake() {
@@ -725,7 +744,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Sets the handshaking protocol for serial port transmission of data.
-     * 
+     *
      * @param value
      *            Handshake protocol.
      */
@@ -738,6 +757,9 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final boolean isOpen() {
         return hWnd != 0;
@@ -745,7 +767,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Gets the parity-checking protocol.
-     * 
+     *
      * @return Used parity.
      */
     public final Parity getParity() {
@@ -757,7 +779,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Sets the parity-checking protocol.
-     * 
+     *
      * @param value
      *            Used parity.
      */
@@ -777,7 +799,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     /**
      * Gets the port for communications, including but not limited to all
      * available COM ports.
-     * 
+     *
      * @return Used serial port
      */
     public final String getPortName() {
@@ -787,7 +809,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     /**
      * Sets the port for communications, including but not limited to all
      * available COM ports.
-     * 
+     *
      * @param value
      *            Used serial port.
      */
@@ -802,7 +824,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Gets the size of the serial port input buffer.
-     * 
+     *
      * @return Size of input buffer.
      */
     public final int getReadBufferSize() {
@@ -811,7 +833,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Sets the size of the serial port input buffer.
-     * 
+     *
      * @param value
      *            Size of input buffer.
      */
@@ -827,7 +849,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     /**
      * Gets the number of milliseconds before a time-out occurs when a read
      * operation does not finish.
-     * 
+     *
      * @return Read timeout.
      */
     public final int getReadTimeout() {
@@ -837,7 +859,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     /**
      * Sets the number of milliseconds before a time-out occurs when a read
      * operation does not finish.
-     * 
+     *
      * @param value
      *            Read timeout.
      */
@@ -852,23 +874,33 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     /**
      * Gets a value indicating whether the Request to Send (RTS) signal is
      * enabled during serial communication.
-     * 
+     *
      * @return Is RTS enabled.
      */
-    public final boolean getRtsEnable() {
+    public final boolean isRtsEnable() {
         return NativeCode.getRtsEnable(hWnd);
+    }
+
+    /**
+     * Returns the value using the legacy accessor.
+     * @return the same value as {@link #isRtsEnable()}
+     * @deprecated Use {@link #isRtsEnable()} instead.
+     */
+    @Deprecated
+    public final boolean getRtsEnable() {
+        return isRtsEnable();
     }
 
     /**
      * Sets a value indicating whether the Request to Send (RTS) signal is
      * enabled during serial communication.
-     * 
+     *
      * @param value
      *            Is RTS enabled.
      */
     public final void setRtsEnable(final boolean value) {
         boolean change;
-        change = getRtsEnable() != value;
+        change = isRtsEnable() != value;
         NativeCode.setRtsEnable(hWnd, value);
         if (change) {
             notifyPropertyChanged("RtsEnable");
@@ -877,7 +909,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Gets the standard number of stop bits per byte.
-     * 
+     *
      * @return Used stop bits.
      */
     public final StopBits getStopBits() {
@@ -889,7 +921,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
 
     /**
      * Sets the standard number of stop bits per byte.
-     * 
+     *
      * @param value
      *            Used stop bits.
      */
@@ -909,7 +941,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     /**
      * Gets the number of milliseconds before a time-out occurs when a write
      * operation does not finish.
-     * 
+     *
      * @return Used time out.
      */
     public final int getWriteTimeout() {
@@ -919,7 +951,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
     /**
      * Sets the number of milliseconds before a time-out occurs when a write
      * operation does not finish.
-     * 
+     *
      * @param value
      *            Used time out.
      */
@@ -931,32 +963,9 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
         }
     }
 
-    @Override
-    public final <T> boolean receive(final ReceiveParameters<T> args) {
-        return syncBase.receive(args);
-    }
-
-    @Override
-    public final long getBytesSent() {
-        return bytesSend;
-    }
-
-    @Override
-    public final long getBytesReceived() {
-        if (receiver != null) {
-            return receiver.getBytesReceived();
-        }
-        return 0;
-    }
-
-    @Override
-    public final void resetByteCounters() {
-        bytesSend = 0;
-        if (receiver != null) {
-            receiver.resetBytesReceived();
-        }
-    }
-
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final String getSettings() {
         StringBuilder sb = new StringBuilder();
@@ -995,6 +1004,9 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
         return sb.toString();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final void setSettings(final String value) {
         // Reset to default values.
@@ -1025,7 +1037,7 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
                 doc.getDocumentElement().normalize();
                 NodeList nList = doc.getChildNodes();
                 if (nList.getLength() != 1) {
-                    throw new IllegalArgumentException("Invalid XML root node.");
+                    throw new IllegalArgumentException(GXMessages.get("InvalidXmlRoot"));
                 }
                 nList = nList.item(0).getChildNodes();
                 for (int pos = 0; pos < nList.getLength(); ++pos) {
@@ -1050,6 +1062,9 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final void copy(final Object target) {
         GXSerial tmp = (GXSerial) target;
@@ -1060,89 +1075,200 @@ public class GXSerial implements IGXMedia, IGXMedia2, AutoCloseable {
         setDataBits(tmp.getDataBits());
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final String getName() {
         return getPortName();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final String getMediaType() {
         return "Serial";
     }
 
-    @Override
-    public final Object getSynchronous() {
-        synchronized (this) {
-            int[] tmp = new int[] { synchronous };
-            GXSync obj = new GXSync(tmp);
-            synchronous = tmp[0];
-            return obj;
-        }
-    }
-
-    @Override
-    public final boolean getIsSynchronous() {
-        synchronized (this) {
-            return synchronous != 0;
-        }
-    }
-
-    @Override
-    public final void resetSynchronousBuffer() {
-        synchronized (syncBase.getSync()) {
-            syncBase.resetReceivedSize();
-        }
-    }
-
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final void validate() {
         if (getPortName() == null || getPortName().length() == 0) {
-            throw new RuntimeException("Invalid port name.");
+            throw new RuntimeException(GXMessages.get("InvalidPortName"));
         }
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final Object getEop() {
         return eop;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public final void setEop(final Object value) {
         eop = value;
     }
 
-    @Override
-    public final void addListener(final IGXMediaListener listener) {
-        mediaListeners.add(listener);
-    }
-
-    @Override
-    public final void removeListener(final IGXMediaListener listener) {
-        mediaListeners.remove(listener);
-    }
-
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public int getReceiveDelay() {
         return receiveDelay;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void setReceiveDelay(final int value) {
         receiveDelay = value;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public int getAsyncWaitTime() {
         return asyncWaitTime;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void setAsyncWaitTime(final int value) {
         asyncWaitTime = value;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public Object getAsyncWaitHandle() {
         return null;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public final CompletableFuture<Void> sendAsync(final byte[] data, final String receiver) {
+        return executeWrite(() -> {
+            sendTransport(data, receiver);
+            return null;
+        });
+    }
+
+    /**
+     * Releases an owned native handle; package visibility permits driver-free regressions.
+     * @param handle native port handle detached by close
+     * @param token native cancellation token belonging to the same port
+     */
+    void closePort(final int handle, final long token) {
+        NativeCode.closeSerialPort(handle, token);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    protected final String mediaMessage(final String key) {
+        return GXMessages.get(key);
+    }
+
+    /**
+     * @return whether the reader should poll for trailing bytes after a read
+     */
+    protected boolean collectTrailingBytes() {
+        return true;
+    }
+
+    /** Handles raw bytes before framing, allowing modem protocols to own the buffer.
+     * @param buffer current serial session
+     * @param data received bytes
+     */
+    protected void onSerialData(final ReceiveBuffer buffer, final byte[] data) {
+        acceptInput(buffer, this::getPortName, data);
+    }
+
+    /** Reports a driver read failure.
+     * @param error read failure
+     */
+    protected void onSerialError(final RuntimeException error) {
+        dispatchError(error);
+    }
+
+    /** Native reader bound to the port and buffer of one connection. */
+    private final class GXSerialReceiver extends Thread {
+        private final ReceiveBuffer buffer = syncBase;
+        private final long handle;
+        private final long token = closing;
+
+        GXSerialReceiver(final long port) {
+            super("GXSerial " + port);
+            handle = port;
+        }
+
+        private void acceptInput(final byte[] data) {
+            if (buffer == syncBase && !isInterrupted() && data.length != 0) {
+                onSerialData(buffer, data);
+            }
+        }
+
+        /**
+         * Collects trailing bytes on chipsets supporting input counts.
+         * @param first initial native read
+         * @return combined data, or the initial read if polling is unsupported
+         */
+        private byte[] collect(final byte[] first) {
+            try {
+                if (NativeCode.getBytesToRead(handle) != 0) {
+                    byte[] extra = NativeCode.read(handle, 1, token);
+                    byte[] result = Arrays.copyOf(first, first.length + extra.length);
+                    System.arraycopy(extra, 0, result, first.length, extra.length);
+                    return result;
+                }
+            } catch (Exception ex) {
+                // Some drivers do not implement input count queries.
+            }
+            return first;
+        }
+
+        /** Reads until interrupted or replaced by a newer session. */
+        @Override
+        public final void run() {
+            while (!isInterrupted() && buffer == syncBase) {
+                try {
+                    byte[] data = NativeCode.read(handle, getReadTimeout(), token);
+                    if (isInterrupted() || buffer != syncBase) {
+                        if (data.length == 0 && buffer == syncBase) {
+                            closing = 0;
+                        }
+                        break;
+                    }
+                    if (collectTrailingBytes()) {
+                        Thread.sleep(getReceiveDelay());
+                        data = collect(data);
+                    }
+                    if (data.length == 0) {
+                        Thread.sleep(200);
+                    } else {
+                        acceptInput(data);
+                    }
+                } catch (InterruptedException ex) {
+                    interrupt();
+                    break;
+                } catch (Exception ex) {
+                    if (!isInterrupted() && buffer == syncBase) {
+                        onSerialError(new RuntimeException(ex.getMessage(), ex));
+                    }
+                }
+            }
+        }
     }
 }

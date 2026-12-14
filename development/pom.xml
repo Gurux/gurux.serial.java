@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>org.gurux</groupId>
   <artifactId>gurux.serial</artifactId>
-  <version>1.0.32-SNAPSHOT</version>
+  <version>2.0.1-SNAPSHOT</version>
   <packaging>jar</packaging>
   <name>gurux.serial.java</name>
   <url>http://www.gurux.fi</url>
@@ -27,8 +27,7 @@
   </developers>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <maven.compiler.source>8</maven.compiler.source>
-    <maven.compiler.target>1.8</maven.compiler.target>
+    <maven.compiler.release>8</maven.compiler.release>
   </properties>
   <scm>
     <connection>scm:git:https://github.com/gurux/gurux.serial.java.git</connection>
@@ -37,7 +36,63 @@
     <tag>HEAD</tag>
   </scm>
   <build>
+    <resources>
+      <resource>
+        <directory>${project.build.directory}/verified-native</directory>
+      </resource>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>..</directory>
+        <targetPath>META-INF</targetPath>
+        <includes>
+          <include>LICENSE</include>
+          <include>LICENSES/**</include>
+        </includes>
+      </resource>
+    </resources>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>verified-native-libraries</id>
+            <phase>generate-resources</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <property file="${basedir}/native.properties"/>
+                <fail message="Invalid native.properties">
+                  <condition>
+                    <not><and>
+                      <matches string="${native.version}" pattern="^[0-9]+\.[0-9]+\.[0-9]+$"/>
+                      <matches string="${native.sha256}" pattern="^[0-9a-f]{64}$"/>
+                    </and></not>
+                  </condition>
+                </fail>
+                <property name="bundle" value="gurux.serial.native-${native.version}.zip"/>
+                <property name="archive" location="${basedir}/.native-cache/${bundle}"/>
+                <mkdir dir="${basedir}/.native-cache"/>
+                <get src="https://github.com/Gurux/gurux.serial.java/releases/download/native-v${native.version}/${bundle}"
+                     dest="${archive}" skipexisting="true" maxtime="120"/>
+                <checksum file="${archive}" algorithm="SHA-256" property="actual.sha256"/>
+                <fail message="Native SHA-256 mismatch for ${archive}. Check native.properties and the cached ZIP.">
+                  <condition><not><equals arg1="${actual.sha256}" arg2="${native.sha256}"/></not></condition>
+                </fail>
+                <unzip src="${archive}" dest="${project.build.directory}/verified-native" overwrite="true"/>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+      </plugin>
       <!-- Generate javadoc. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -119,12 +174,12 @@
     <dependency>
       <groupId>org.gurux</groupId>
       <artifactId>gurux.common</artifactId>
-      <version>1.0.19</version>
+      <version>2.0.4</version>
     </dependency>
     <dependency>
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>
-      <version>4.13.1</version>
+      <version>4.13.2</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

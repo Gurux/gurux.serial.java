@@ -1,34 +1,29 @@
-//
 // --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
+// Gurux Ltd
 //
+// Copyright (c) Gurux Ltd.
 //
-// Filename:        $HeadURL$
+// This file is part of Gurux Device Framework.
 //
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
+// Commit: $Format:%H$
+// Date:   $Format:%cI$
 //
-// Copyright (c) Gurux Ltd
+// This software is available under either of the following licenses:
 //
-//---------------------------------------------------------------------------
+// 1. GNU General Public License, version 2 only (GPL-2.0-only).
+//    See the LICENSE file included with this distribution.
 //
-//  DESCRIPTION
+// 2. A commercial license granted by Gurux Ltd under a separate written
+//    agreement. Use under this option requires a valid commercial license
+//    and is governed by the terms of that agreement.
 //
-// This file is a part of Gurux Device Framework.
+// If you have not obtained a commercial license from Gurux Ltd,
+// use of this software is governed by GPL-2.0-only.
 //
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
+// Commercial licensing: https://www.gurux.fi/
 //
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+// SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+// --------------------------------------------------------------------------
 
 package gurux.serial;
 
@@ -51,7 +46,7 @@ import gurux.io.StopBits;
  */
 class GXSettings extends javax.swing.JDialog implements ActionListener {
     /**
-     * 
+     * Serialization identifier retained for compatibility with existing saved objects.
      */
     private static final long serialVersionUID = 1L;
     /**
@@ -138,7 +133,7 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
     /**
      * Creates new form GXSettings.
-     * 
+     *
      * @param parent
      *            Parent form.
      * @param modal
@@ -150,7 +145,9 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
             final GXSerial comp) {
         super(parent, modal);
         super.setLocationRelativeTo(parent);
+        setLocale(java.util.Locale.getDefault(java.util.Locale.Category.DISPLAY));
         initComponents();
+        setTitle(GXMessages.get("SettingsTxt"));
         target = comp;
         String[] ports = GXSerial.getPortNames();
         portCB.setModel(new DefaultComboBoxModel<String>(ports));
@@ -162,9 +159,12 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
         dataBitsCB.setModel(
                 new DefaultComboBoxModel<String>(getStrings(dataBits)));
         String[] parity =
-                new String[] { "None", "Odd", "Even", "Mark", "Space" };
+                new String[] { GXMessages.get("ParityNone"),
+                        GXMessages.get("ParityOdd"), GXMessages.get("ParityEven"),
+                        GXMessages.get("ParityMark"), GXMessages.get("ParitySpace") };
         parityCB.setModel(new DefaultComboBoxModel<String>(parity));
-        String[] stopBits = new String[] { "One", "One_Point_Five", "Two" };
+        String[] stopBits = new String[] { GXMessages.get("StopBitsOne"),
+                GXMessages.get("StopBitsOnePointFive"), GXMessages.get("StopBitsTwo") };
         stopBitsCB.setModel(new DefaultComboBoxModel<String>(stopBits));
         this.portCB.setSelectedItem(target.getPortName());
         this.baudRate.setSelectedItem(String.valueOf(target.getBaudRate()));
@@ -175,7 +175,7 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
     /**
      * Has user accept changes.
-     * 
+     *
      * @return True, if user has accept changes.
      */
     public boolean isAccepted() {
@@ -184,6 +184,8 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
     /**
      * If user press ESC.
+     *
+     * @param e event delivered by the registered source
      */
     @Override
     public void actionPerformed(final ActionEvent e) {
@@ -192,7 +194,7 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
     /**
      * Convert Stop bits to string.
-     * 
+     *
      * @param stopBits
      *            Stop bits.
      * @return Value of StopBits as string.
@@ -200,11 +202,11 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
     final String findStopBit(final StopBits stopBits) {
         switch (stopBits) {
         case ONE:
-            return "One";
+            return GXMessages.get("StopBitsOne");
         case TWO:
-            return "Two";
+            return GXMessages.get("StopBitsTwo");
         case ONE_POINT_FIVE:
-            return "One_Point_Five";
+            return GXMessages.get("StopBitsOnePointFive");
         default:
         }
         return "";
@@ -212,7 +214,7 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
     /**
      * Get value of parity as a string.
-     * 
+     *
      * @param parity
      *            Value of Parity
      * @return Value of parity as a string.
@@ -220,15 +222,15 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
     final String findParity(final Parity parity) {
         switch (parity) {
         case NONE:
-            return "None";
+            return GXMessages.get("ParityNone");
         case ODD:
-            return "Odd";
+            return GXMessages.get("ParityOdd");
         case EVEN:
-            return "Even";
+            return GXMessages.get("ParityEven");
         case MARK:
-            return "Mark";
+            return GXMessages.get("ParityMark");
         case SPACE:
-            return "Space";
+            return GXMessages.get("ParitySpace");
         default:
         }
         return "";
@@ -236,7 +238,7 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
     /**
      * Converts array of integers to array of strings.
-     * 
+     *
      * @param list
      *            Integer list.
      * @return String array.
@@ -253,7 +255,7 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
     /**
      * Converts array of integers to array of strings.
-     * 
+     *
      * @param list
      *            Integer list.
      * @return String array.
@@ -272,6 +274,9 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
      * Initialize settings.
      */
     // CHECKSTYLE:OFF
+    /**
+     * Creates and arranges the window controls and registers their action listeners.
+     */
     private void initComponents() {
 
         jPanel1 = new javax.swing.JPanel();
@@ -297,31 +302,31 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
         portPanel.setPreferredSize(new java.awt.Dimension(298, 35));
 
-        portLbl.setText("Port:");
+        portLbl.setText(GXMessages.get("PortTxt"));
 
         portCB.setModel(
                 new javax.swing.DefaultComboBoxModel<String>(new String[0]));
 
-        javax.swing.GroupLayout PortPanelLayout =
+        javax.swing.GroupLayout portPanelLayout =
                 new javax.swing.GroupLayout(portPanel);
-        portPanel.setLayout(PortPanelLayout);
-        PortPanelLayout.setHorizontalGroup(PortPanelLayout
+        portPanel.setLayout(portPanelLayout);
+        portPanelLayout.setHorizontalGroup(portPanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                .addGroup(PortPanelLayout.createSequentialGroup()
+                .addGroup(portPanelLayout.createSequentialGroup()
                         .addContainerGap().addComponent(portLbl)
                         .addGap(70, 70, 70)
                         .addComponent(portCB, 0,
                                 javax.swing.GroupLayout.DEFAULT_SIZE,
                                 Short.MAX_VALUE)
                         .addContainerGap()));
-        PortPanelLayout.setVerticalGroup(PortPanelLayout
+        portPanelLayout.setVerticalGroup(portPanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                 .addGroup(javax.swing.GroupLayout.Alignment.TRAILING,
-                        PortPanelLayout.createSequentialGroup()
+                        portPanelLayout.createSequentialGroup()
                                 .addContainerGap(
                                         javax.swing.GroupLayout.DEFAULT_SIZE,
                                         Short.MAX_VALUE)
-                                .addGroup(PortPanelLayout
+                                .addGroup(portPanelLayout
                                         .createParallelGroup(
                                                 javax.swing.GroupLayout.Alignment.BASELINE)
                                         .addComponent(portLbl)
@@ -333,31 +338,31 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
         baudRatePanel.setPreferredSize(new java.awt.Dimension(218, 35));
 
-        baudRateLbl.setText("Baud Rate:");
+        baudRateLbl.setText(GXMessages.get("BaudRateTxt"));
 
         baudRate.setModel(
                 new javax.swing.DefaultComboBoxModel<String>(new String[0]));
 
-        javax.swing.GroupLayout BaudRatePanelLayout =
+        javax.swing.GroupLayout baudRatePanelLayout =
                 new javax.swing.GroupLayout(baudRatePanel);
-        baudRatePanel.setLayout(BaudRatePanelLayout);
-        BaudRatePanelLayout.setHorizontalGroup(BaudRatePanelLayout
+        baudRatePanel.setLayout(baudRatePanelLayout);
+        baudRatePanelLayout.setHorizontalGroup(baudRatePanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                .addGroup(BaudRatePanelLayout.createSequentialGroup()
+                .addGroup(baudRatePanelLayout.createSequentialGroup()
                         .addContainerGap().addComponent(baudRateLbl)
                         .addGap(41, 41, 41)
                         .addComponent(baudRate, 0,
                                 javax.swing.GroupLayout.DEFAULT_SIZE,
                                 Short.MAX_VALUE)
                         .addContainerGap()));
-        BaudRatePanelLayout.setVerticalGroup(BaudRatePanelLayout
+        baudRatePanelLayout.setVerticalGroup(baudRatePanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                 .addGroup(javax.swing.GroupLayout.Alignment.TRAILING,
-                        BaudRatePanelLayout.createSequentialGroup()
+                        baudRatePanelLayout.createSequentialGroup()
                                 .addContainerGap(
                                         javax.swing.GroupLayout.DEFAULT_SIZE,
                                         Short.MAX_VALUE)
-                                .addGroup(BaudRatePanelLayout
+                                .addGroup(baudRatePanelLayout
                                         .createParallelGroup(
                                                 javax.swing.GroupLayout.Alignment.BASELINE)
                                         .addComponent(baudRateLbl)
@@ -369,31 +374,31 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
         dataBitsPanel.setPreferredSize(new java.awt.Dimension(220, 35));
 
-        dataBitsLbl.setText("Data Bits:");
+        dataBitsLbl.setText(GXMessages.get("DataBitsTxt"));
 
         dataBitsCB.setModel(
                 new javax.swing.DefaultComboBoxModel<String>(new String[0]));
 
-        javax.swing.GroupLayout DataBitsPanelLayout =
+        javax.swing.GroupLayout dataBitsPanelLayout =
                 new javax.swing.GroupLayout(dataBitsPanel);
-        dataBitsPanel.setLayout(DataBitsPanelLayout);
-        DataBitsPanelLayout
-                .setHorizontalGroup(DataBitsPanelLayout
+        dataBitsPanel.setLayout(dataBitsPanelLayout);
+        dataBitsPanelLayout
+                .setHorizontalGroup(dataBitsPanelLayout
                         .createParallelGroup(
                                 javax.swing.GroupLayout.Alignment.LEADING)
-                        .addGroup(DataBitsPanelLayout.createSequentialGroup()
+                        .addGroup(dataBitsPanelLayout.createSequentialGroup()
                                 .addContainerGap().addComponent(dataBitsLbl)
                                 .addGap(50, 50, 50).addComponent(dataBitsCB, 0,
                                         181, Short.MAX_VALUE)
                                 .addContainerGap()));
-        DataBitsPanelLayout.setVerticalGroup(DataBitsPanelLayout
+        dataBitsPanelLayout.setVerticalGroup(dataBitsPanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                 .addGroup(javax.swing.GroupLayout.Alignment.TRAILING,
-                        DataBitsPanelLayout.createSequentialGroup()
+                        dataBitsPanelLayout.createSequentialGroup()
                                 .addContainerGap(
                                         javax.swing.GroupLayout.DEFAULT_SIZE,
                                         Short.MAX_VALUE)
-                                .addGroup(DataBitsPanelLayout
+                                .addGroup(dataBitsPanelLayout
                                         .createParallelGroup(
                                                 javax.swing.GroupLayout.Alignment.LEADING)
                                         .addComponent(dataBitsCB,
@@ -405,31 +410,31 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
         parityPanel.setPreferredSize(new java.awt.Dimension(219, 35));
 
-        parityLbl.setText("Parity:");
+        parityLbl.setText(GXMessages.get("ParityTxt"));
 
         parityCB.setModel(
                 new javax.swing.DefaultComboBoxModel<String>(new String[0]));
 
-        javax.swing.GroupLayout ParityPanelLayout =
+        javax.swing.GroupLayout parityPanelLayout =
                 new javax.swing.GroupLayout(parityPanel);
-        parityPanel.setLayout(ParityPanelLayout);
-        ParityPanelLayout.setHorizontalGroup(ParityPanelLayout
+        parityPanel.setLayout(parityPanelLayout);
+        parityPanelLayout.setHorizontalGroup(parityPanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                .addGroup(ParityPanelLayout.createSequentialGroup()
+                .addGroup(parityPanelLayout.createSequentialGroup()
                         .addContainerGap().addComponent(parityLbl)
                         .addGap(64, 64, 64)
                         .addComponent(parityCB, 0,
                                 javax.swing.GroupLayout.DEFAULT_SIZE,
                                 Short.MAX_VALUE)
                         .addContainerGap()));
-        ParityPanelLayout.setVerticalGroup(ParityPanelLayout
+        parityPanelLayout.setVerticalGroup(parityPanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                 .addGroup(javax.swing.GroupLayout.Alignment.TRAILING,
-                        ParityPanelLayout.createSequentialGroup()
+                        parityPanelLayout.createSequentialGroup()
                                 .addContainerGap(
                                         javax.swing.GroupLayout.DEFAULT_SIZE,
                                         Short.MAX_VALUE)
-                                .addGroup(ParityPanelLayout
+                                .addGroup(parityPanelLayout
                                         .createParallelGroup(
                                                 javax.swing.GroupLayout.Alignment.BASELINE)
                                         .addComponent(parityLbl)
@@ -439,31 +444,31 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
                                                 javax.swing.GroupLayout.PREFERRED_SIZE))
                                 .addGap(17, 17, 17)));
 
-        stopBitsLbl.setText("Stop Bits:");
+        stopBitsLbl.setText(GXMessages.get("StopBitsTxt"));
 
         stopBitsCB.setModel(
                 new javax.swing.DefaultComboBoxModel<String>(new String[0]));
 
-        javax.swing.GroupLayout StopBitsPanelLayout =
+        javax.swing.GroupLayout stopBitsPanelLayout =
                 new javax.swing.GroupLayout(stopBitsPanel);
-        stopBitsPanel.setLayout(StopBitsPanelLayout);
-        StopBitsPanelLayout.setHorizontalGroup(StopBitsPanelLayout
+        stopBitsPanel.setLayout(stopBitsPanelLayout);
+        stopBitsPanelLayout.setHorizontalGroup(stopBitsPanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                .addGroup(StopBitsPanelLayout.createSequentialGroup()
+                .addGroup(stopBitsPanelLayout.createSequentialGroup()
                         .addContainerGap().addComponent(stopBitsLbl)
                         .addGap(49, 49, 49)
                         .addComponent(stopBitsCB, 0,
                                 javax.swing.GroupLayout.DEFAULT_SIZE,
                                 Short.MAX_VALUE)
                         .addContainerGap()));
-        StopBitsPanelLayout.setVerticalGroup(StopBitsPanelLayout
+        stopBitsPanelLayout.setVerticalGroup(stopBitsPanelLayout
                 .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                 .addGroup(javax.swing.GroupLayout.Alignment.TRAILING,
-                        StopBitsPanelLayout.createSequentialGroup()
+                        stopBitsPanelLayout.createSequentialGroup()
                                 .addContainerGap(
                                         javax.swing.GroupLayout.DEFAULT_SIZE,
                                         Short.MAX_VALUE)
-                                .addGroup(StopBitsPanelLayout
+                                .addGroup(stopBitsPanelLayout
                                         .createParallelGroup(
                                                 javax.swing.GroupLayout.Alignment.BASELINE)
                                         .addComponent(stopBitsLbl)
@@ -524,15 +529,21 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
                                 javax.swing.GroupLayout.DEFAULT_SIZE,
                                 javax.swing.GroupLayout.PREFERRED_SIZE)));
 
-        okBtn.setText("OK");
+        okBtn.setText(GXMessages.get("OK"));
         okBtn.addActionListener(new java.awt.event.ActionListener() {
+            /**
+             * {@inheritDoc}
+             */
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 okBtnActionPerformed(evt);
             }
         });
 
-        cancelBtn.setText("Cancel");
+        cancelBtn.setText(GXMessages.get("Cancel"));
         cancelBtn.addActionListener(new java.awt.event.ActionListener() {
+            /**
+             * {@inheritDoc}
+             */
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 cancelBtnActionPerformed(evt);
             }
@@ -578,6 +589,9 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
     }
     // CHECKSTYLE:ON
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     protected JRootPane createRootPane() {
         KeyStroke stroke = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
@@ -589,7 +603,7 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
 
     /**
      * Accept changes.
-     * 
+     *
      * @param evt
      *            Action event parameter.
      */
@@ -600,24 +614,44 @@ class GXSettings extends javax.swing.JDialog implements ActionListener {
                     .parseInt(this.baudRate.getSelectedItem().toString())));
             target.setDataBits(Integer
                     .parseInt(this.dataBitsCB.getSelectedItem().toString()));
-            target.setParity(gurux.io.Parity.valueOf(
-                    this.parityCB.getSelectedItem().toString().toUpperCase()));
-            target.setStopBits(gurux.io.StopBits.valueOf(this.stopBitsCB
-                    .getSelectedItem().toString().toUpperCase()));
+            target.setParity(parityAt(this.parityCB.getSelectedIndex()));
+            target.setStopBits(stopBitsAt(this.stopBitsCB.getSelectedIndex()));
             accepted = true;
             this.dispose();
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage());
+            JOptionPane.showMessageDialog(this,
+                    GXMessages.get(getLocale(), "InvalidSettings", ex.getMessage()));
         }
     }
 
     /**
      * Discard changes.
-     * 
+     *
      * @param evt
      *            Action event parameter.
      */
     private void cancelBtnActionPerformed(final ActionEvent evt) {
         this.dispose();
+    }
+    /**
+     * Resolves a parity option independently of its translated display label.
+     * @param index selected option in none, odd, even, mark, space order
+     * @return parity represented by the selected option
+     * @throws IndexOutOfBoundsException if the index is outside the options
+     */
+    static gurux.io.Parity parityAt(final int index) {
+        return new gurux.io.Parity[] { gurux.io.Parity.NONE, gurux.io.Parity.ODD,
+                gurux.io.Parity.EVEN, gurux.io.Parity.MARK, gurux.io.Parity.SPACE }[index];
+    }
+
+    /**
+     * Resolves stop bits independently of the translated display label.
+     * @param index selected option in one, one-and-a-half, two order
+     * @return stop bits represented by the selected option
+     * @throws IndexOutOfBoundsException if the index is outside the options
+     */
+    static gurux.io.StopBits stopBitsAt(final int index) {
+        return new gurux.io.StopBits[] { gurux.io.StopBits.ONE,
+                gurux.io.StopBits.ONE_POINT_FIVE, gurux.io.StopBits.TWO }[index];
     }
 }

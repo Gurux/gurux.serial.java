@@ -91,7 +91,7 @@ static void ReportError(
     JNIEnv* env,
     unsigned long err);
 
-#else //LINUX
+#elif !defined(__APPLE__)
 static basic_string<char> GetDriver(const basic_string<char>& tty);
 static void GetComPort(const string& dir, vector<basic_string<char> >& ports);
 void GetLinuxSerialPorts(JNIEnv* env, std::vector<std::basic_string<char> >& ports);
@@ -102,8 +102,16 @@ void ReportError(JNIEnv* env, const char* pError);
 extern "C"
 JNIEXPORT jobjectArray JNICALL Java_gurux_io_NativeCode_getPortNames(JNIEnv* env, jclass clazz);
 
+#ifdef __APPLE__
+using PortResult = jint;
+using CarrierResult = jboolean;
+#else
+using PortResult = jlong;
+using CarrierResult = jint;
+#endif
+
 extern "C"
-JNIEXPORT jlong JNICALL Java_gurux_io_NativeCode_openSerialPort(JNIEnv* env, jclass clazz, jstring port, jlongArray closing);
+JNIEXPORT PortResult JNICALL Java_gurux_io_NativeCode_openSerialPort(JNIEnv* env, jclass clazz, jstring port, jlongArray closing);
 
 extern "C"
 JNIEXPORT void JNICALL Java_gurux_io_NativeCode_closeSerialPort(JNIEnv* env, jclass clazz, jlong hComPort, jlong closing);
@@ -166,7 +174,7 @@ extern "C"
 JNIEXPORT jint JNICALL Java_gurux_io_NativeCode_getBytesToWrite(JNIEnv* env, jclass clazz, jlong hComPort);
 
 extern "C"
-JNIEXPORT jint JNICALL Java_gurux_io_NativeCode_getCDHolding(JNIEnv* env, jclass clazz, jlong hComPort);
+JNIEXPORT CarrierResult JNICALL Java_gurux_io_NativeCode_getCDHolding(JNIEnv* env, jclass clazz, jlong hComPort);
 
 extern "C"
 JNIEXPORT jint JNICALL Java_gurux_io_NativeCode_getHandshake(JNIEnv* env, jclass clazz, jlong hComPort);

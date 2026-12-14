@@ -36,6 +36,7 @@
 #include <string>
 #include <iostream>
 #include <cstring>
+#include <vector>
 #include "../include/gurux.serial.h"
 
 #if defined(_WIN32) || defined(_WIN64)
@@ -203,6 +204,9 @@ void ReportError(JNIEnv* env, DWORD err)
 #include <sys/stat.h>
 #include <string.h>
 #include <fcntl.h>
+#ifdef __APPLE__
+#include "../include/macos.h"
+#else
 #include <linux/serial.h>
 #include <sys/signal.h>
 
@@ -288,18 +292,13 @@ void GetLinuxSerialPorts(JNIEnv* env,
     free(namelist);
 }
 #endif
+#endif
 
 void ReportError(JNIEnv* env, const char* pError)
 {
     jclass exClass = env->FindClass("java/lang/Exception");
-    if (exClass == NULL)
-    {
-        env->FatalError(pError);
-    }
-    else
-    {
-        env->ThrowNew(exClass, pError);
-    }
+    // FindClass already leaves a Java exception pending if resolution fails.
+    if (exClass != NULL) env->ThrowNew(exClass, pError);
 }
 
 JNIEXPORT jobjectArray JNICALL
@@ -316,7 +315,10 @@ Java_gurux_io_NativeCode_getPortNames(JNIEnv* env, jclass clazz)
         str.append(portname);
         portItems.push_back(str);
     }
-#else //If Linux
+#elif defined(__APPLE__)
+    GetMacSerialPorts(env, portItems);
+    if (env->ExceptionCheck()) return nullptr;
+#else
     GetLinuxSerialPorts(env, portItems);
 #endif
 
@@ -339,7 +341,7 @@ void signal_handler_IO(int status)
     //        wait_flag = FALSE;
 }
 
-JNIEXPORT jlong JNICALL
+JNIEXPORT PortResult JNICALL
 Java_gurux_io_NativeCode_openSerialPort(JNIEnv* env, jclass clazz,
     jstring port, jlongArray closing)
 {
@@ -357,6 +359,7 @@ Java_gurux_io_NativeCode_openSerialPort(JNIEnv* env, jclass clazz,
     if (hComPort == INVALID_HANDLE_VALUE)
     {
         ReportError(env, GetLastError());
+        return 0;
     }
     DCB dcb =
     { 0 };
@@ -380,12 +383,23 @@ Java_gurux_io_NativeCode_openSerialPort(JNIEnv* env, jclass clazz,
     int ret;
     if ((ret = GXSetCommState(hComPort, &dcb)) != 0)
     {
+        CloseHandle(hComPort);
         ReportError(env, ret);
+        return 0;
     }
     jlong hClosing = (jlong) ::CreateEvent(NULL, TRUE, FALSE, NULL);
+    if (!hClosing)
+    {
+        DWORD error = GetLastError();
+        CloseHandle(hComPort);
+        ReportError(env, error);
+        return 0;
+    }
     env->SetLongArrayRegion(closing, 0, 1, &hClosing);
-    return (long)hComPort;
-#else //#if defined(__LINUX__)
+    return (jlong)hComPort;
+#elif defined(__APPLE__)
+    return openMacPort(env, port);
+#else
     const char* pPort = env->GetStringUTFChars(port, &isCopy);
     std::string buff(pPort);
     env->ReleaseStringUTFChars(port, pPort);
@@ -445,6 +459,8 @@ JNIEXPORT void JNICALL Java_gurux_io_NativeCode_closeSerialPort(JNIEnv* env, jcl
         {
             ReportError(env, GetLastError());
         }
+#elif defined(__APPLE__)
+        closeMacPort(hComPort);
 #else
         int ret = close(hComPort);
         if (ret < 0)
@@ -461,85 +477,68 @@ Java_gurux_io_NativeCode_read(JNIEnv* env, jclass clazz, jlong hComPort,
 {
     int readBufferSize = 1;
 #if defined(_WIN32) || defined(_WIN64)
-    if (readTimeout < 1)
+    COMSTAT status = {};
+    DWORD errors = 0;
+    if (!ClearCommError((HANDLE)hComPort, &errors, &status))
     {
-        readTimeout = INFINITE;
-    }
-    COMSTAT comstat;
-    unsigned long RecieveErrors;
-    if (!ClearCommError((HANDLE)hComPort, &RecieveErrors, &comstat))
-    {
-        DWORD err = GetLastError();
-        ReportError(env, err);
-    }
-    //Try to read at least one byte.
-    if (comstat.cbInQue > 0)
-    {
-        readBufferSize = comstat.cbInQue;
-    }
-    OVERLAPPED osRead;
-    ZeroMemory(&osRead, sizeof(osRead));
-    osRead.hEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-    BYTE* pBuff = new BYTE[readBufferSize];
-    DWORD NumberOfBytesRead = 0;
-    //Try to read some data
-    if (!ReadFile((HANDLE)hComPort, pBuff, readBufferSize, &NumberOfBytesRead, &osRead))
-    {
-        DWORD err = GetLastError();
-        if (err != ERROR_IO_PENDING)
-        {
-            delete pBuff;
-            if (err == ERROR_INVALID_HANDLE)
-            {
-                CloseHandle((HANDLE)closing);
-                return env->NewByteArray(0);
-            }
-            ReportError(env, err);
-        }
-        HANDLE h[2];
-        h[0] = osRead.hEvent;
-        h[1] = (HANDLE)closing;
-        DWORD received = WaitForMultipleObjects(2, h, FALSE, readTimeout);
-        if (received == WAIT_TIMEOUT)
-        {
-            delete pBuff;
-            env->FatalError("Timeout occurred");
-        }
-        if (received == WAIT_FAILED)
-        {
-            delete pBuff;
-            err = GetLastError();
-            //If port is closed.
-            if (err != ERROR_OPERATION_ABORTED)
-            {
-                return env->NewByteArray(0);
-            }
-            ReportError(env, err);
-        }
-        //If closed.
-        if (received == WAIT_OBJECT_0 + 1)
+        DWORD error = GetLastError();
+        if (error == ERROR_INVALID_HANDLE && WaitForSingleObject((HANDLE)closing, 0) == WAIT_OBJECT_0)
         {
             CloseHandle((HANDLE)closing);
-            NumberOfBytesRead = 0;
+            return env->NewByteArray(0);
         }
-        //How many bytes we can read...
-        else if (!GetOverlappedResult((HANDLE)hComPort, &osRead, &NumberOfBytesRead, TRUE))
+        ReportError(env, error);
+        return NULL;
+    }
+    if (status.cbInQue) readBufferSize = status.cbInQue;
+    std::vector<BYTE> buffer(readBufferSize);
+    OVERLAPPED operation = {};
+    operation.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+    if (!operation.hEvent) { ReportError(env, GetLastError()); return NULL; }
+    DWORD count = 0, error = ERROR_SUCCESS;
+    bool closed = false;
+    if (!ReadFile((HANDLE)hComPort, buffer.data(), readBufferSize, &count, &operation))
+    {
+        error = GetLastError();
+        if (error == ERROR_IO_PENDING)
         {
-            delete pBuff;
-            DWORD err = GetLastError();
-            //If port is closed.
-            if (err == ERROR_OPERATION_ABORTED)
+            HANDLE events[] = { operation.hEvent, (HANDLE)closing };
+            DWORD result = WaitForMultipleObjects(2, events, FALSE, readTimeout > 0 ? (DWORD)readTimeout : INFINITE);
+            if (result != WAIT_OBJECT_0)
             {
-                return env->NewByteArray(0);
+                error = result == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
+                closed = result == WAIT_OBJECT_0 + 1;
+                // The driver must release our buffer and OVERLAPPED before they leave scope.
+                CancelIoEx((HANDLE)hComPort, &operation);
+                // The port handle may already be closed by another thread.
+                // Wait on our event independently before releasing overlapped storage.
+                WaitForSingleObject(operation.hEvent, INFINITE);
+                BOOL completed = GetOverlappedResult((HANDLE)hComPort, &operation, &count, TRUE);
+                // A read may complete just as the timeout expires. Preserve those bytes.
+                if (!completed || closed) count = 0;
             }
-            ReportError(env, err);
+            else if (!GetOverlappedResult((HANDLE)hComPort, &operation, &count, TRUE))
+                error = GetLastError();
+            else error = ERROR_SUCCESS;
         }
     }
-    CloseHandle(osRead.hEvent);
-    jbyteArray data = env->NewByteArray(NumberOfBytesRead);
-    env->SetByteArrayRegion(data, 0, NumberOfBytesRead, (jbyte*)pBuff);
-    delete pBuff;
+    CloseHandle(operation.hEvent);
+    if (closed) CloseHandle((HANDLE)closing);
+    if (error != ERROR_SUCCESS && error != ERROR_OPERATION_ABORTED)
+    {
+        ReportError(env, error);
+        return NULL;
+    }
+    jbyteArray data = env->NewByteArray(count);
+    if (data && count) env->SetByteArrayRegion(data, 0, count, (jbyte*)buffer.data());
     return data;
+#elif defined(__APPLE__)
+    jbyte buffer[8192];
+    int count = transferMac(env, hComPort, buffer, sizeof(buffer), readTimeout, false);
+    if (env->ExceptionCheck()) return nullptr;
+    jbyteArray result = env->NewByteArray(count);
+    if (result && count) env->SetByteArrayRegion(result, 0, count, buffer);
+    return result;
 #else
     //Get bytes available.
     int ret = ioctl(hComPort, FIONREAD, &readBufferSize);
@@ -591,43 +590,39 @@ JNIEXPORT void JNICALL Java_gurux_io_NativeCode_write(JNIEnv* env, jclass clazz,
 #if defined(_WIN32) || defined(_WIN64)
     if (len != 0)
     {
-        if (writeTimeout < 1)
+        std::vector<BYTE> buffer(len);
+        env->GetByteArrayRegion(data, 0, len, (jbyte*)buffer.data());
+        if (env->ExceptionCheck()) return;
+        OVERLAPPED operation = {};
+        operation.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+        if (!operation.hEvent) { ReportError(env, GetLastError()); return; }
+        DWORD count = 0, error = ERROR_SUCCESS;
+        if (!WriteFile((HANDLE)hComPort, buffer.data(), len, &count, &operation))
         {
-            writeTimeout = INFINITE;
-        }
-        DWORD NumberOfBytesWrite = 0;
-        BYTE* pData = new BYTE[len];
-        env->GetByteArrayRegion(data, 0, len, (jbyte*)pData);
-        OVERLAPPED osWrite;
-        ZeroMemory(&osWrite, sizeof(osWrite));
-        osWrite.hEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-        if (!::WriteFile((HANDLE)hComPort, pData, len, &NumberOfBytesWrite, &osWrite))
-        {
-            DWORD err = GetLastError();
-            if (err != ERROR_IO_PENDING)
+            error = GetLastError();
+            if (error == ERROR_IO_PENDING)
             {
-                delete pData;
-                ReportError(env, err);
-            }
-            DWORD received = WaitForSingleObject(osWrite.hEvent, writeTimeout) == 0;
-            if (received == WAIT_TIMEOUT)
-            {
-                delete pData;
-                env->FatalError("Timeout occurred");
-            }
-            if (received == WAIT_FAILED)
-            {
-                delete pData;
-                ReportError(env, err);
+                DWORD result = WaitForSingleObject(operation.hEvent, writeTimeout > 0 ? (DWORD)writeTimeout : INFINITE);
+                if (result != WAIT_OBJECT_0)
+                {
+                    error = result == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError();
+                    CancelIoEx((HANDLE)hComPort, &operation);
+                    WaitForSingleObject(operation.hEvent, INFINITE);
+                    GetOverlappedResult((HANDLE)hComPort, &operation, &count, TRUE);
+                }
+                else if (!GetOverlappedResult((HANDLE)hComPort, &operation, &count, TRUE)) error = GetLastError();
+                else error = ERROR_SUCCESS;
             }
         }
-        delete pData;
-        if (!CloseHandle(osWrite.hEvent))
-        {
-            DWORD err = GetLastError();
-            ReportError(env, err);
-        }
+        CloseHandle(operation.hEvent);
+        if (error != ERROR_SUCCESS) { ReportError(env, error); return; }
+        if (count != (DWORD)len) ReportError(env, "Incomplete serial write.");
     }
+#elif defined(__APPLE__)
+    if (!len) return;
+    vector<jbyte> buffer(len);
+    env->GetByteArrayRegion(data, 0, len, buffer.data());
+    if (!env->ExceptionCheck()) transferMac(env, hComPort, buffer.data(), len, writeTimeout, true);
 #else
     unsigned char* pData = new unsigned char[len];
     env->GetByteArrayRegion(data, 0, len, (jbyte*)pData);
@@ -828,26 +823,14 @@ Java_gurux_io_NativeCode_getDataBits(JNIEnv* env, jclass clazz, jlong hComPort)
     if (ret < 0)
     {
         ReportError(env, "getDataBits failed.");
+        return -1;
     }
-    // 8-bit chars
-    if ((options.c_cflag & CS8) != 0)
+    switch (options.c_cflag & CSIZE)
     {
-        return 8;
-    }
-    // 7-bit chars
-    if ((options.c_cflag & CS7) != 0)
-    {
-        return 7;
-    }
-    // 6-bit chars
-    if ((options.c_cflag & CS6) != 0)
-    {
-        return 6;
-    }
-    // 5-bit chars
-    if ((options.c_cflag & CS5) != 0)
-    {
-        return 5;
+    case CS8: return 8;
+    case CS7: return 7;
+    case CS6: return 6;
+    case CS5: return 5;
     }
     ReportError(env, "getDataBits failed. Unknown value");
     return -1;
@@ -924,19 +907,10 @@ Java_gurux_io_NativeCode_getParity(JNIEnv* env, jclass clazz, jlong hComPort)
     if (ret < 0)
     {
         ReportError(env, "Failed to get settings for serial port.");
+        return -1;
     }
-    //Even parity is used.
-    if ((options.c_oflag & PARENB) != 0)
-    {
-        return 2;
-    }
-    //Odd parity is used.
-    if ((options.c_oflag & PARODD) != 0)
-    {
-        return 1;
-    }
-    //No parity i used.
-    return 0;
+    if (!(options.c_cflag & PARENB)) return 0;
+    return (options.c_cflag & PARODD) ? 1 : 2;
 #endif
 }
 
@@ -982,6 +956,10 @@ JNIEXPORT void JNICALL Java_gurux_io_NativeCode_setParity(JNIEnv* env, jclass cl
         break;
     case 3://Mark.
     case 4://Space.
+#ifdef __APPLE__
+        ReportError(env, "Mark and space parity are unsupported on macOS.");
+        return;
+#endif
         //Use parity but don't test.
         options.c_cflag |= PARENB;
         options.c_iflag |= IGNPAR;
@@ -1092,6 +1070,13 @@ JNIEXPORT void JNICALL Java_gurux_io_NativeCode_setBreakState(JNIEnv* env, jclas
             ReportError(env, GetLastError());
         }
     }
+#elif defined(__APPLE__)
+    lock_guard<mutex> lock(portsLock);
+    auto it = openPorts.find(hComPort);
+    if (it == openPorts.end() || ioctl(hComPort, value ? TIOCSBRK : TIOCCBRK, 0))
+        ReportError(env, "setBreakState failed.");
+    else
+        it->second->sendingBreak = value;
 #else
     int status = 0;
     if (value)
@@ -1315,6 +1300,10 @@ Java_gurux_io_NativeCode_getBytesToWrite(JNIEnv* env, jclass clazz,
         ReportError(env, GetLastError());
     }
     return comstat.cbOutQue;
+#elif defined(__APPLE__)
+    int queued = 0;
+    if (ioctl(hComPort, TIOCOUTQ, &queued)) ReportError(env, "getBytesToWrite failed.");
+    return queued;
 #else
     //There is no FIONWRITE in Linux so return always Zero.
     return 0;
@@ -1330,7 +1319,7 @@ Java_gurux_io_NativeCode_getBytesToWrite(JNIEnv* env, jclass clazz,
 #endif
 }
 
-JNIEXPORT jint JNICALL
+JNIEXPORT CarrierResult JNICALL
 Java_gurux_io_NativeCode_getCDHolding(JNIEnv* env, jclass clazz,
     jlong hComPort)
 {

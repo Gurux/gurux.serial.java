@@ -1,0 +1,180 @@
+name: Build and release Gurux Serial JNI libraries
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional native version (major.minor.patch). Defaults to 1.0.<run number>.
+        type: string
+        required: false
+  push:
+    branches: [master]
+    paths:
+      - 'development/dll/src/**'
+      - 'development/dll/include/**'
+      - 'development/dll/VS/*.vcxproj'
+      - 'development/build-native.ps1'
+      - 'development/build-linux.sh'
+      - 'development/build-macos.sh'
+      - 'development/package-native.py'
+      - '.github/workflows/build-native.yml'
+  pull_request:
+    paths:
+      - 'development/dll/src/**'
+      - 'development/dll/include/**'
+      - 'development/dll/VS/*.vcxproj'
+      - 'development/build-native.ps1'
+      - 'development/build-linux.sh'
+      - 'development/build-macos.sh'
+      - 'development/package-native.py'
+      - '.github/workflows/build-native.yml'
+
+permissions:
+  contents: read
+
+env:
+  NATIVE_VERSION: ${{ inputs.version || format('1.0.{0}', github.run_number) }}
+
+defaults:
+  run:
+    working-directory: development
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /development/dll/src/
+            /development/dll/include/
+            /development/dll/VS/*.vcxproj
+            /development/build-native.ps1
+            /development/build-linux.sh
+            /development/build-macos.sh
+            /development/package-native.py
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: ./build-native.ps1 -PlatformToolset v143
+        shell: pwsh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jni-windows
+          path: development/target/native-resources/
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /development/dll/src/
+            /development/dll/include/
+            /development/dll/VS/*.vcxproj
+            /development/build-native.ps1
+            /development/build-linux.sh
+            /development/build-macos.sh
+            /development/package-native.py
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Linux cross compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-i686-linux-gnu g++-arm-linux-gnueabihf g++-aarch64-linux-gnu
+      - run: bash build-linux.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jni-linux
+          path: development/target/native-resources/
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /development/dll/src/
+            /development/dll/include/
+            /development/dll/VS/*.vcxproj
+            /development/build-native.ps1
+            /development/build-linux.sh
+            /development/build-macos.sh
+            /development/package-native.py
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash build-macos.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jni-macos
+          path: development/target/native-resources/
+          if-no-files-found: error
+
+  package:
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /development/dll/src/
+            /development/dll/include/
+            /development/dll/VS/*.vcxproj
+            /development/build-native.ps1
+            /development/build-linux.sh
+            /development/build-macos.sh
+            /development/package-native.py
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: jni-*
+          path: development/target/native-resources/
+          merge-multiple: true
+      - name: Validate architectures and package versioned ZIP
+        run: |
+          python3 package-native.py "$NATIVE_VERSION"
+          cat target/native-release/native.properties >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-release
+          path: development/target/native-release/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-release
+          path: development
+      - name: Publish new native release without changing the Maven pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check "gurux.serial.native-$NATIVE_VERSION.zip.sha256"
+          gh release create "native-v$NATIVE_VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest=false --title "Serial JNI $NATIVE_VERSION" \
+            --notes "Built from $GITHUB_SHA. Use native.properties to pin this bundle." \
+            "gurux.serial.native-$NATIVE_VERSION.zip" \
+            "gurux.serial.native-$NATIVE_VERSION.zip.sha256" native.properties

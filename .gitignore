@@ -224,3 +224,10 @@ src/main/resources/.svn/format
 gurux.serial.terminal/dependency-reduced-pom.xml
 *.db
 gurux.serial.example.java/dependency-reduced-pom.xml
+/development/.native-cache/
+
+# Local tests may contain confidential data.
+/development/src/test/
+/.github/scripts/test-*.ps1
+/development/dll/tests/
+/development/dll/VS/.vs

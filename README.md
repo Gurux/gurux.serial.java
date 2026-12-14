@@ -138,10 +138,10 @@ cl.addListener(this);
 
 ```
 
-Data can be also send as syncronous if needed.
+Keep the receive scope open for the entire request and reply.
 
 ```java
-synchronized (cl.getSynchronous())
+try (gurux.common.IGXAsyncMedia.SynchronousScope scope = cl.beginSynchronous())
 {
     String reply = "";    
     ReceiveParameters<byte[]> p = new ReceiveParameters<byte[]>(byte[].class);    
